@@ -1,0 +1,97 @@
+services:
+
+  reverse-proxy:
+    image: nginx:alpine
+    container_name: epicbook-proxy
+    ports:
+      - "80:80"
+    volumes:
+      - ./proxy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./logs/proxy:/var/log/nginx
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    networks:
+      - front-tier
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    container_name: epicbook-frontend
+    networks:
+      - front-tier
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/assets/css/style.css || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: epicbook-backend
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      JAWSDB_URL: ${JAWSDB_URL}
+    depends_on:
+      database:
+        condition: service_healthy
+    networks:
+      - front-tier
+      - back-tier
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  database:
+    image: mysql:5.7
+    container_name: epicbook-database
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./db/BuyTheBook_Schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./db/author_seed.sql:/docker-entrypoint-initdb.d/02-author-seed.sql:ro
+      - ./db/books_seed.sql:/docker-entrypoint-initdb.d/03-books-seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - back-tier
+    restart: unless-stopped
+
+networks:
+  front-tier:
+    driver: bridge
+
+  back-tier:
+    driver: bridge
+    internal: true
+
+volumes:
+  db_data:
+    name: db_data

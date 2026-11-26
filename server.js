@@ -19,6 +19,21 @@ app.use(express.json());
 
 app.engine("handlebars", exphbs({ defaultLayout: "main" }));
 app.set("view engine", "handlebars");
+// Readiness endpoint: confirms the application can reach MySQL
+app.get("/health", async function (req, res) {
+  try {
+    await db.sequelize.authenticate();
+    res.status(200).json({
+      status: "ok",
+      database: "connected"
+    });
+  } catch (error) {
+    res.status(503).json({
+      status: "error",
+      database: "unavailable"
+    });
+  }
+});
 
 require("./routes/cart-api-routes")(app);
 
